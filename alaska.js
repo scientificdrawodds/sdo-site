@@ -1,6 +1,6 @@
 // The Alaska 2027 table: reads data/alaska_2027.csv in the browser and builds a plain HTML table. Clicking a
 // column name opens a menu to sort and filter that column, as in a spreadsheet; the hunt number opens the hunt's
-// details; Residency and Guide status filter by who can apply, Weapon by the weapons the hunt allows. Download CSV
+// details; Residency and Guide status filter by who can apply, Weapon by the hunt's own weapon rule. Download CSV
 // downloads the hunts the table is showing.
 (function () {
   "use strict";
@@ -10,8 +10,9 @@
   var DB200 = "Residents, and nonresidents hunting with a relative within second-degree of kindred";
   // Nonresidents must hunt these species with a licensed guide or a resident relative
   var GUIDE_SPECIES = ["Brown/grizzly bear", "Sheep", "Goat"];
-  // The weapon settings for the hunters a "Certified ... only" restriction names. Crossbow hunters have none.
-  var CERTIFIED = {"bowhunters": "archery", "muzzleloader hunters": "muzzleloader", "shotgun hunters": "shotgun"};
+  // The weapon of each kind of hunter a "Certified ... only" restriction names, in the order a weapon rule lists them
+  var CERTIFIED = {"bowhunters": "bow", "crossbow hunters": "crossbow", "muzzleloader hunters": "muzzleloader",
+                   "shotgun hunters": "shotgun"};
   var DETAILS = ["Area", "Legal animal", "Who can apply", "Restrictions", "Limit"];
   // Season dates written without a year fall in the 2027-2028 hunting year, July 1, 2027, to June 30, 2028
   var HUNT_YEAR = 2027;
@@ -163,20 +164,26 @@
   }
 
   // ---------------------------------------------------------------------------------------- weapon
-  // The weapons a hunt allows, read from the first clause of Restrictions (the text before the first semicolon). A
-  // clause "Certified ... only" names the only weapons the hunt allows: "Certified bowhunters only", "Certified
-  // muzzleloader hunters or shotgun hunters only". Every other hunt is a rifle hunt. That includes the hunts where only
-  // part of the area is weapon-restricted, and "Weapon restrictions apply", which doesn't name a weapon.
-  function weapons(r) {
+  // A hunt's weapon rule, the value of its Weapon option, read from the first clause of Restrictions (the text before
+  // the first semicolon). A clause "Certified ... only" names the only weapons the hunt allows, and the rule is those
+  // weapons in CERTIFIED's order, joined with "-": "Certified bowhunters only" is "bow", "Certified bowhunters,
+  // crossbow hunters or muzzleloader hunters only" is "bow-crossbow-muzzleloader". Every other hunt is "any", any
+  // legal weapon. That includes the hunts where only part of the area is weapon-restricted, and "Weapon restrictions
+  // apply", which doesn't name a weapon. A clause that names a hunter not in CERTIFIED gives no rule, and a hunt whose
+  // rule has no option shows only under All.
+  function weaponRule(r) {
     var m = /^Certified (.+) only$/.exec((r.Restrictions || "").split(";")[0].trim());
-    if (!m) return ["rifle"];
-    return m[1].split(/,\s*|\s+or\s+/).map(function (w) { return CERTIFIED[w]; }).filter(Boolean);
+    if (!m) return "any";
+    var named = m[1].split(/,\s*|\s+or\s+/);
+    if (named.some(function (h) { return !CERTIFIED[h]; })) return null;
+    return Object.keys(CERTIFIED).filter(function (h) { return named.indexOf(h) >= 0; })
+      .map(function (h) { return CERTIFIED[h]; }).join("-");
   }
 
   // ---------------------------------------------------------------------------------------- filtering and sorting
   function passes(r) {
     if (!eligible(r)) return false;
-    if (state.weapon !== "all" && r._weapons.indexOf(state.weapon) < 0) return false;
+    if (state.weapon !== "all" && r._weapon !== state.weapon) return false;
     for (var i = 0; i < COLUMNS.length; i++) {
       var c = COLUMNS[i], k = c.key;
       if (c.filter === "list" && state.off[k] && state.off[k][r[k]]) return false;
@@ -569,7 +576,7 @@
       rows.forEach(function (r, i) {
         r._i = i;
         r._start = seasonStart(r.Season);
-        r._weapons = weapons(r);
+        r._weapon = weaponRule(r);
         r._num = {};
         COLUMNS.forEach(function (c) { if (c.filter === "range") r._num[c.key] = numeric(r[c.key]); });
       });

@@ -36,10 +36,13 @@ Applications close December 15, 2026, at 5 p.m. Alaska time, at [hunt.alaska.gov
     <span>Weapon</span>
     <select id="sdo-weapon">
       <option value="all">All</option>
-      <option value="rifle">Rifle</option>
-      <option value="archery">Archery</option>
-      <option value="muzzleloader">Muzzleloader</option>
-      <option value="shotgun">Shotgun</option>
+      <option value="any">Any legal weapon</option>
+      <option value="bow">Bow only</option>
+      <option value="muzzleloader">Muzzleloader only</option>
+      <option value="shotgun">Shotgun only</option>
+      <option value="muzzleloader-shotgun">Muzzleloader or shotgun</option>
+      <option value="bow-muzzleloader-shotgun">Bow, muzzleloader or shotgun</option>
+      <option value="bow-crossbow-muzzleloader">Bow, crossbow or muzzleloader</option>
     </select>
   </label>
   <a class="sdo-button" id="sdo-download" href="data/alaska_2027.csv" download="scientific-draw-odds-alaska-2027.csv">Download CSV</a>

@@ -32,7 +32,17 @@ Applications close December 15, 2026, at 5 p.m. Alaska time, at [hunt.alaska.gov
       <option value="neither">Neither (US citizens only)</option>
     </select>
   </label>
-  <a class="sdo-button" href="data/alaska_2027.csv" download="scientific-draw-odds-alaska-2027.csv">Download CSV</a>
+  <label class="sdo-control">
+    <span>Weapon</span>
+    <select id="sdo-weapon">
+      <option value="all">All</option>
+      <option value="rifle">Rifle</option>
+      <option value="archery">Archery</option>
+      <option value="muzzleloader">Muzzleloader</option>
+      <option value="shotgun">Shotgun</option>
+    </select>
+  </label>
+  <a class="sdo-button" id="sdo-download" href="data/alaska_2027.csv" download="scientific-draw-odds-alaska-2027.csv">Download CSV</a>
   <button type="button" class="sdo-button" id="sdo-clear">Clear filters</button>
 </div>
 <p class="sdo-count" id="sdo-count" role="status"></p>

@@ -231,7 +231,9 @@ $sdo-field-border: #3A3A3A;
   font-size: 14px;
 }
 
-.sdo-controls select:disabled {
+// Guide status unless Residency is Nonresident; Download CSV when no hunts are showing
+.sdo-controls select:disabled,
+.sdo-controls .sdo-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -257,6 +259,10 @@ $sdo-field-border: #3A3A3A;
 
 .sdo-controls .sdo-button:hover {
   color: $sdo-amber;
+}
+
+.sdo-controls .sdo-button[aria-disabled="true"]:hover {
+  color: $sdo-text;
 }
 
 .sdo-count {

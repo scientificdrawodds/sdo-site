@@ -1,6 +1,7 @@
 // The Alaska 2027 table: reads data/alaska_2027.csv in the browser and builds a plain HTML table. Clicking a
 // column name opens a menu to sort and filter that column, as in a spreadsheet; the hunt number opens the hunt's
-// details; Residency and Guide status filter by who can apply.
+// details; Residency and Guide status filter by who can apply, Weapon by the weapons the hunt allows. Download CSV
+// downloads the hunts the table is showing.
 (function () {
   "use strict";
 
@@ -9,6 +10,8 @@
   var DB200 = "Residents, and nonresidents hunting with a relative within second-degree of kindred";
   // Nonresidents must hunt these species with a licensed guide or a resident relative
   var GUIDE_SPECIES = ["Brown/grizzly bear", "Sheep", "Goat"];
+  // The weapon settings for the hunters a "Certified ... only" restriction names. Crossbow hunters have none.
+  var CERTIFIED = {"bowhunters": "archery", "muzzleloader hunters": "muzzleloader", "shotgun hunters": "shotgun"};
   var DETAILS = ["Area", "Legal animal", "Who can apply", "Restrictions", "Limit"];
   // Season dates written without a year fall in the 2027-2028 hunting year, July 1, 2027, to June 30, 2028
   var HUNT_YEAR = 2027;
@@ -39,21 +42,35 @@
   var countEl = document.getElementById("sdo-count");
   var residencyEl = document.getElementById("sdo-residency");
   var guideEl = document.getElementById("sdo-guide");
+  var weaponEl = document.getElementById("sdo-weapon");
+  var downloadEl = document.getElementById("sdo-download");
   var clearEl = document.getElementById("sdo-clear");
   if (!wrap) return;
 
   var collator = new Intl.Collator("en", {numeric: true, sensitivity: "base"});
   var rows = [];
+  var shown = [];        // the hunts the table is showing, in the order shown
+  var ready = false;     // the table has loaded, so Download CSV builds its file from the hunts shown
+  // The file's own text for Download CSV: its byte-order mark, its header line with its line ending, and the line
+  // ending a last line without one gets when another line follows it. Each hunt keeps its own line in _line.
+  var file = {bom: "", header: "", eol: "\n"};
   var tbody = null;
   var heads = [];        // the header button of each column
   var menu = null;       // the open menu: {el, col, button}
   // off: the values each list filter hides; min and max: each range filter
-  var state = {residency: "all", guide: "any", off: {}, min: {}, max: {}, sortKey: null, sortDir: 1, open: {}};
+  var state = {residency: "all", guide: "any", weapon: "all", off: {}, min: {}, max: {}, sortKey: null, sortDir: 1,
+               open: {}};
 
   // ---------------------------------------------------------------------------------------- reading the file
   function parseCSV(text) {
-    text = text.replace(/^\uFEFF/, "");
-    var out = [], row = [], field = "", quoted = false;
+    if (text.charAt(0) === "\uFEFF") { file.bom = "\uFEFF"; text = text.slice(1); }
+    var out = [], row = [], field = "", quoted = false, start = 0;
+    // a row ends with its line ending, which stays in its line
+    function endRow(end) {
+      row.push(field);
+      out.push({cells: row, line: text.slice(start, end)});
+      row = []; field = ""; start = end;
+    }
     for (var i = 0; i < text.length; i++) {
       var c = text[i];
       if (quoted) {
@@ -64,14 +81,17 @@
       else if (c === ",") { row.push(field); field = ""; }
       else if (c === "\n" || c === "\r") {
         if (c === "\r" && text[i + 1] === "\n") i++;
-        row.push(field); out.push(row); row = []; field = "";
+        endRow(i + 1);
       } else { field += c; }
     }
-    if (field !== "" || row.length) { row.push(field); out.push(row); }
+    if (field !== "" || row.length) endRow(text.length);
     var head = out.shift();
-    return out.filter(function (r) { return r.length > 1 || r[0] !== ""; }).map(function (r) {
-      var o = {};
-      head.forEach(function (h, j) { o[h] = r[j] === undefined ? "" : r[j]; });
+    var eol = /(\r\n|\n|\r)$/.exec(head.line);
+    file.header = head.line;
+    if (eol) file.eol = eol[1];
+    return out.filter(function (r) { return r.cells.length > 1 || r.cells[0] !== ""; }).map(function (r) {
+      var o = {_line: r.line};
+      head.cells.forEach(function (h, j) { o[h] = r.cells[j] === undefined ? "" : r.cells[j]; });
       return o;
     });
   }
@@ -142,9 +162,21 @@
     }
   }
 
+  // ---------------------------------------------------------------------------------------- weapon
+  // The weapons a hunt allows, read from the first clause of Restrictions (the text before the first semicolon). A
+  // clause "Certified ... only" names the only weapons the hunt allows: "Certified bowhunters only", "Certified
+  // muzzleloader hunters or shotgun hunters only". Every other hunt is a rifle hunt. That includes the hunts where only
+  // part of the area is weapon-restricted, and "Weapon restrictions apply", which doesn't name a weapon.
+  function weapons(r) {
+    var m = /^Certified (.+) only$/.exec((r.Restrictions || "").split(";")[0].trim());
+    if (!m) return ["rifle"];
+    return m[1].split(/,\s*|\s+or\s+/).map(function (w) { return CERTIFIED[w]; }).filter(Boolean);
+  }
+
   // ---------------------------------------------------------------------------------------- filtering and sorting
   function passes(r) {
     if (!eligible(r)) return false;
+    if (state.weapon !== "all" && r._weapons.indexOf(state.weapon) < 0) return false;
     for (var i = 0; i < COLUMNS.length; i++) {
       var c = COLUMNS[i], k = c.key;
       if (c.filter === "list" && state.off[k] && state.off[k][r[k]]) return false;
@@ -291,7 +323,7 @@
   }
 
   function render() {
-    var shown = sorted(rows.filter(passes));
+    shown = sorted(rows.filter(passes));
     var frag = document.createDocumentFragment();
     shown.forEach(function (r) {
       frag.append(bodyRow(r));
@@ -309,8 +341,36 @@
     countEl.textContent = shown.length
       ? "Showing " + shown.length + " of " + rows.length + " hunts."
       : "No hunts match. Loosen a filter or click Clear filters.";
+    downloadEl.textContent = shown.length === rows.length ? "Download CSV"
+      : "Download CSV (" + shown.length + (shown.length === 1 ? " hunt)" : " hunts)");
+    if (shown.length) downloadEl.removeAttribute("aria-disabled");
+    else downloadEl.setAttribute("aria-disabled", "true");
     fitDetails();
   }
+
+  // ---------------------------------------------------------------------------------------- download
+  // The hunts shown, in the order shown, as a CSV built from the file's own text: its byte-order mark, its header
+  // line and each hunt's line, so all hunts in the file's order give back the file itself
+  function csvText(list) {
+    return file.bom + file.header + list.map(function (r, i) {
+      return i < list.length - 1 && !/[\r\n]$/.test(r._line) ? r._line + file.eol : r._line;
+    }).join("");
+  }
+
+  // The link still points at the file, so it downloads the whole file if the table didn't load
+  downloadEl.addEventListener("click", function (e) {
+    if (!ready) return;
+    e.preventDefault();
+    if (!shown.length) return;
+    var name = downloadEl.getAttribute("download");       // scientific-draw-odds-alaska-2027.csv
+    if (shown.length < rows.length) name = name.replace(/\.csv$/, "-filtered.csv");
+    var url = URL.createObjectURL(new Blob([csvText(shown)], {type: "text/csv;charset=utf-8"}));
+    var a = el("a", {href: url, download: name, hidden: ""});
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+  });
 
   // The details text wraps to the visible width of the table box, however far it is scrolled
   function fitDetails() {
@@ -486,10 +546,13 @@
     render();
   });
   guideEl.addEventListener("change", function () { state.guide = guideEl.value; render(); });
+  weaponEl.addEventListener("change", function () { state.weapon = weaponEl.value; render(); });
   clearEl.addEventListener("click", function () {
     closeMenu(false);
     residencyEl.value = "all";
     state.residency = "all";
+    weaponEl.value = "all";
+    state.weapon = "all";
     state.off = {}; state.min = {}; state.max = {};
     setGuideEnabled();
     render();
@@ -498,13 +561,15 @@
   fetch(CSV_URL)
     .then(function (res) {
       if (!res.ok) throw new Error(res.status + " " + res.statusText);
-      return res.text();
+      return res.arrayBuffer();
     })
-    .then(function (text) {
-      rows = parseCSV(text);
+    .then(function (buf) {
+      // ignoreBOM keeps the byte-order mark in the text, for Download CSV
+      rows = parseCSV(new TextDecoder("utf-8", {ignoreBOM: true}).decode(buf));
       rows.forEach(function (r, i) {
         r._i = i;
         r._start = seasonStart(r.Season);
+        r._weapons = weapons(r);
         r._num = {};
         COLUMNS.forEach(function (c) { if (c.filter === "range") r._num[c.key] = numeric(r[c.key]); });
       });
@@ -512,8 +577,10 @@
       state.residency = residencyEl.value;
       setGuideEnabled();
       state.guide = guideEl.value;
+      state.weapon = weaponEl.value;
       build();
       render();
+      ready = true;
     })
     .catch(function () {
       countEl.textContent = "The table could not be loaded. Use Download CSV for the full table.";
